@@ -79,19 +79,60 @@ cp "${SCRIPT_DIR}/pi/models.json" "${PI_AGENT_DIR}/models.json"
 cp "${SCRIPT_DIR}/pi/settings.json" "${PI_AGENT_DIR}/settings.json"
 cp "${SCRIPT_DIR}/pi/extensions/model-router.ts" "${PI_AGENT_DIR}/extensions/model-router.ts"
 
-echo "    Deployed: models.json, settings.json, extensions/model-router.ts"
-echo ""
-echo "IMPORTANT: If your username is not 'sbramel', edit the model paths in:"
-echo "  ${PI_AGENT_DIR}/models.json"
-echo "  ${PI_AGENT_DIR}/extensions/model-router.ts"
-echo "Replace /Users/sbramel/models/ with the correct path for this machine."
+# Replace {{HOME}} placeholders with actual $HOME
+sed -i '' "s|{{HOME}}|${HOME}|g" "${PI_AGENT_DIR}/models.json"
+sed -i '' "s|{{HOME}}|${HOME}|g" "${PI_AGENT_DIR}/extensions/model-router.ts"
 
-# ---------------------------------------------------------------------------
-# 4. Deploy launchd plist for mlx_lm.server on port 8080
-# ---------------------------------------------------------------------------
-echo "==> Deploying launchd service local.mlx.server"
+echo "    Deployed: models.json, settings.json, extensions/model-router.ts"
+echo "    Updated {{HOME}} placeholders to ${HOME}"
+
+# Generate launchd plist with correct HOME path
+echo "==> Generating launchd service local.mlx.server for ${HOME}"
 mkdir -p "${LAUNCH_AGENTS_DIR}"
-cp "${SCRIPT_DIR}/launchd/local.mlx.server.plist" "${MLX_PLIST}"
+cat > "${MLX_PLIST}" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.mlx.server</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/mlx_lm.server</string>
+		<string>--host</string>
+		<string>127.0.0.1</string>
+		<string>--port</string>
+		<string>8080</string>
+		<string>--max-tokens</string>
+		<string>32768</string>
+		<string>--prompt-cache-size</string>
+		<string>4</string>
+		<string>--log-level</string>
+		<string>INFO</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>HOME</key>
+		<string>${HOME}</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>WorkingDirectory</key>
+	<string>${MODEL_DIR}</string>
+	<key>StandardOutPath</key>
+	<string>${MLX_LOG}</string>
+	<key>StandardErrorPath</key>
+	<string>${MLX_LOG}</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
+EOF
+echo "    Generated plist with HOME=${HOME}"
 
 # ---------------------------------------------------------------------------
 # 5. Deploy ollama environment

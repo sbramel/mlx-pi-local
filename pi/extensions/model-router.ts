@@ -14,10 +14,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const PROVIDER = "mlx-local";
 
 const MODELS = {
-  agentic: "/Users/sbramel/models/qwen3.6-35b-abliterated",
-  fast: "/Users/sbramel/models/supergemma4-26b",
-  deep: "/Users/sbramel/models/qwen3.8-27b-pi-adapted",
-  security: "/Users/sbramel/models/flint-40b-abliterated",
+  agentic: "{{HOME}}/models/qwen3.6-35b-abliterated",
+  fast: "{{HOME}}/models/supergemma4-26b",
+  deep: "{{HOME}}/models/qwen3.8-27b-pi-adapted",
+  security: "{{HOME}}/models/flint-40b-abliterated",
 } as const;
 
 type Lane = keyof typeof MODELS;
@@ -165,7 +165,7 @@ export default function (pi: ExtensionAPI) {
 
   // Server lifecycle: stop/start mlx_lm.server to free or restore model memory.
   const SERVICE_NAME = "local.mlx.server";
-  const PLIST_PATH = `${process.env.HOME ?? "/Users/sbramel"}/Library/LaunchAgents/${SERVICE_NAME}.plist`;
+  const PLIST_PATH = `${process.env.HOME}/Library/LaunchAgents/${SERVICE_NAME}.plist`;
 
   async function serverStop() {
     return pi.exec("sh", ["-c", `launchctl bootout gui/$(id -u)/${SERVICE_NAME}`], { timeout: 30000 });
