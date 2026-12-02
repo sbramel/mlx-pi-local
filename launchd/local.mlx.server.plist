@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>local.mlx.server</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/homebrew/bin/mlx_lm.server</string>
+		<string>--host</string>
+		<string>127.0.0.1</string>
+		<string>--port</string>
+		<string>8080</string>
+		<string>--max-tokens</string>
+		<string>32768</string>
+		<string>--prompt-cache-size</string>
+		<string>4</string>
+		<string>--log-level</string>
+		<string>INFO</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>HOME</key>
+		<string>/Users/sbramel</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>WorkingDirectory</key>
+	<string>/Users/sbramel/models</string>
+	<key>StandardOutPath</key>
+	<string>/Users/sbramel/Library/Logs/mlx-server.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/sbramel/Library/Logs/mlx-server.log</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>

@@ -1,0 +1,8 @@
+{
+  "defaultProvider": "mlx-local",
+  "defaultModel": "auto",
+  "defaultThinkingLevel": "medium",
+  "httpIdleTimeoutMs": 900000,
+  "retry.provider.timeoutMs": 900000,
+  "lastChangelogVersion": "1.7.0"
+}
