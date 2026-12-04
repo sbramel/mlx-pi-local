@@ -34,7 +34,7 @@ MLX_QWEN4_PLIST="${LAUNCH_AGENTS_DIR}/local.mlx.qwen4.plist"
 OLLAMA_ENV_DIR="${HOME}/.homebrew/services"
 OLLAMA_ENV_FILE="${OLLAMA_ENV_DIR}/ollama.env"
 MLX_COMMIT="4cfc6478473b0668ede3eb0cc93f2a9181a15052"
-PI_VERSION="1.7.0"
+PI_VERSION="latest"
 HOMEBREW_PREFIX="/opt/homebrew"
 
 # ---------------------------------------------------------------------------
@@ -77,8 +77,8 @@ echo "==> Installing mlx-lm from commit ${MLX_COMMIT}"
 # ---------------------------------------------------------------------------
 # 2. pi coding agent
 # ---------------------------------------------------------------------------
-echo "==> Installing pi-coding-agent@${PI_VERSION}"
-npm install -g "@earendil-works/pi-coding-agent@${PI_VERSION}"
+echo "==> Installing pi-coding-agent (latest)"
+npm install -g "@earendil-works/pi-coding-agent@latest"
 
 # ---------------------------------------------------------------------------
 # 3. Deploy pi agent configuration from repo (ADDITIVE merge)
