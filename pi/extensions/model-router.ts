@@ -14,10 +14,10 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 const PROVIDER = "mlx-local";
 
 const MODELS = {
-  agentic: "/Users/sbramel/models/qwen3.6-35b-abliterated",
-  fast: "/Users/sbramel/models/supergemma4-26b",
-  deep: "/Users/sbramel/models/qwen3.8-27b-pi-adapted",
-  security: "/Users/sbramel/models/flint-40b-abliterated",
+  agentic: "{{HOME}}/models/qwen3.6-35b-abliterated",
+  fast: "{{HOME}}/models/supergemma4-26b",
+  deep: "{{HOME}}/models/qwen3.8-27b-pi-adapted",
+  security: "{{HOME}}/models/flint-40b-abliterated",
 } as const;
 
 type Lane = keyof typeof MODELS;
@@ -165,15 +165,37 @@ export default function (pi: ExtensionAPI) {
 
   // Server lifecycle: stop/start mlx_lm.server to free or restore model memory.
   const SERVICE_NAME = "local.mlx.server";
-  const PLIST_PATH = `${process.env.HOME ?? "/Users/sbramel"}/Library/LaunchAgents/${SERVICE_NAME}.plist`;
+  const PLIST_PATH = `${process.env.HOME}/Library/LaunchAgents/${SERVICE_NAME}.plist`;
 
-  async function serverStop() {
-    return pi.exec("sh", ["-c", `launchctl bootout gui/$(id -u)/${SERVICE_NAME}`], { timeout: 30000 });
+  const LAUNCHCTL_TARGET = `gui/$(id -u)/${SERVICE_NAME}`;
+
+  async function sh(cmd: string) {
+    return pi.exec("sh", ["-c", cmd], { timeout: 30000 });
   }
 
+  // True if launchd has the job loaded (even if it is crash-looping).
+  async function serverLoaded(): Promise<boolean> {
+    const r = await sh(`launchctl print ${LAUNCHCTL_TARGET} >/dev/null 2>&1`);
+    return r.code === 0;
+  }
+
+  // Unload the job so launchd forgets any stale definition. No-op if not loaded.
+  async function serverStop() {
+    if (!(await serverLoaded())) return;
+    const r = await sh(`launchctl bootout ${LAUNCHCTL_TARGET}`);
+    if (r.code !== 0) {
+      throw new Error(r.stderr.trim() || `launchctl bootout exited ${r.code}`);
+    }
+  }
+
+  // Always unload first so the current plist on disk is re-read, then load it.
+  // RunAtLoad starts the server.
   async function serverStart() {
-    await pi.exec("sh", ["-c", `launchctl bootstrap gui/$(id -u) "${PLIST_PATH}"`], { timeout: 30000 });
-    return pi.exec("sh", ["-c", `launchctl kickstart -k gui/$(id -u)/${SERVICE_NAME}`], { timeout: 30000 });
+    await serverStop();
+    const r = await sh(`launchctl bootstrap gui/$(id -u) "${PLIST_PATH}"`);
+    if (r.code !== 0) {
+      throw new Error(r.stderr.trim() || `launchctl bootstrap exited ${r.code}`);
+    }
   }
 
   async function serverIsUp(): Promise<boolean> {
@@ -189,14 +211,24 @@ export default function (pi: ExtensionAPI) {
     }
   }
 
+  async function waitForServer(timeoutMs: number): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (await serverIsUp()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    return false;
+  }
+
   pi.registerCommand("models", {
     description: "Manage local MLX server: on / off / status",
     handler: async (args, ctx) => {
       const sub = (args || "").trim().toLowerCase();
 
       if (sub === "off") {
+        const loaded = await serverLoaded();
         const up = await serverIsUp();
-        if (!up) {
+        if (!loaded && !up) {
           ctx.ui.notify("Server already stopped", "info");
           return;
         }
@@ -210,16 +242,21 @@ export default function (pi: ExtensionAPI) {
       }
 
       if (sub === "on") {
-        const up = await serverIsUp();
-        if (up) {
+        if (await serverIsUp()) {
           ctx.ui.notify("Server already running", "info");
           return;
         }
         try {
           await serverStart();
-          ctx.ui.notify("mlx_lm.server started — no model loaded yet", "info");
         } catch (err: any) {
           ctx.ui.notify(`Failed to start server: ${err?.message ?? String(err)}`, "error");
+          return;
+        }
+        const ok = await waitForServer(30000);
+        if (ok) {
+          ctx.ui.notify("mlx_lm.server running on port 8080 — no model loaded yet", "info");
+        } else {
+          ctx.ui.notify("mlx_lm.server loaded but not responding. Check ~/Library/Logs/mlx-server.log", "error");
         }
         return;
       }
@@ -228,6 +265,8 @@ export default function (pi: ExtensionAPI) {
         const up = await serverIsUp();
         if (up) {
           ctx.ui.notify("mlx_lm.server: running on port 8080", "info");
+        } else if (await serverLoaded()) {
+          ctx.ui.notify("mlx_lm.server: loaded by launchd but not responding (check ~/Library/Logs/mlx-server.log)", "error");
         } else {
           ctx.ui.notify("mlx_lm.server: stopped", "info");
         }
