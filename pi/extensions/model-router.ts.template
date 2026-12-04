@@ -1,0 +1,211 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+/**
+ * Lane router for the local MLX models on port 8080.
+ *
+ * One model lives in RAM at a time, and every switch reloads 14-20 GB
+ * (~30-60 s). The router is therefore conservative:
+ *   - Tool follow-ups, continuations, and retries stay on the current model.
+ *   - A new user message only switches lane on a clear keyword match or
+ *     when the user picked the "high" thinking level.
+ *   - Explicit /agentic /fast /deep /security commands pin a model directly.
+ */
+
+const PROVIDER = "mlx-local";
+
+const MODEL_DIR = "__HOME__/models";
+
+const MODELS = {
+  agentic: `${MODEL_DIR}/qwen3.6-35b-abliterated`,
+  fast: `${MODEL_DIR}/supergemma4-26b`,
+  deep: `${MODEL_DIR}/qwen3.8-27b-pi-adapted`,
+  security: `${MODEL_DIR}/flint-40b-abliterated`,
+} as const;
+
+type Lane = keyof typeof MODELS;
+
+// Stems carry \w* so word forms match: "exploitation", "vulnerability",
+// "obfuscation", "escalation", "analyze", "investigation", and so on.
+const SECURITY_RE =
+  /\b(exploit\w*|explot\w*|payloads?|pentest\w*|pen[ -]?test\w*|vulnerab\w*|cves?|reverse[ -]?engineer\w*|reversing|malware|shellcodes?|priv\w* ?esc\w*|privesc|escalat\w* (priv\w*|root|access\w*|permission\w*)|red[ -]?team\w*|brute[ -]?forc\w*|fuzz\w*|obfuscat\w*|crack\w*|hashcat|metasploit|rootkits?|sploits?|ssti|xss|sql[ -]?inject\w*|ssrf|csrf|overflows?|bypass\w* (auth\w*|login|filter\w*|sandbox)|jailbreak\w*|ransomware|zero[ -]?days?|0day|backdoor|keylogger|phish\w*|recon\w*)\b/i;
+
+const DEEP_RE =
+  /\b(analy[zs]\w*|deep[ -]?dive|root[ -]?cause|why does|architect\w*|audits?|trade[ -]?offs?|investigat\w*|thorough\w*|comprehensiv\w*|debug this thoroughly|step by step analysis|compare\w* (the )?(approaches|options)|design reviews?)\b/i;
+
+type RouteState = { lane: Lane };
+
+function lastUserText(messages: unknown[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i] as { role?: string; content?: unknown } | undefined;
+    if (m?.role !== "user") continue;
+    const c = m.content;
+    if (typeof c === "string") return c;
+    if (Array.isArray(c)) {
+      const parts = c
+        .map((p) =>
+          typeof p === "object" && p !== null && "text" in (p as object)
+            ? String((p as { text: unknown }).text)
+            : "",
+        )
+        .filter(Boolean);
+      return parts.join(" ");
+    }
+    return "";
+  }
+  return "";
+}
+
+function laneForText(text: string): Lane | null {
+  if (SECURITY_RE.test(text)) return "security";
+  if (DEEP_RE.test(text)) return "deep";
+  return null;
+}
+
+function thinkingLevelFor(lane: Lane, selected: string | undefined): string {
+  if (selected === "high") return "high";
+  if (selected === "off" || selected === undefined) return "off";
+  switch (lane) {
+    case "deep":
+      return "high";
+    case "agentic":
+      return "low";
+    default:
+      return "off";
+  }
+}
+
+export default function (pi: ExtensionAPI) {
+  pi.registerVirtualModel<RouteState>({
+    provider: PROVIDER,
+    id: "auto",
+    name: "Auto (local router)",
+    thinkingLevels: ["off", "low", "medium", "high"],
+    async load(context) {
+      const state = context.state ?? { lane: "agentic" as Lane };
+      const messages = context.messages as Array<{ role?: string; content?: unknown }>;
+      const selectedThinking = context.thinkingLevel as string | undefined;
+
+      if (context.isRetry || context.isContinuation) {
+        // Stay on current lane for retries/continuations
+      } else if (selectedThinking === "high") {
+        state.lane = "deep";
+      } else {
+        const text = lastUserText(messages);
+        const lane = laneForText(text);
+        if (lane) state.lane = lane;
+      }
+
+      const modelId = MODELS[state.lane];
+      const thinkingLevel = thinkingLevelFor(state.lane, selectedThinking);
+
+      return { modelId, state, thinkingLevel };
+    },
+  });
+
+  // --- Slash commands for manual pinning ---
+  const laneCommands = [
+    { name: "agentic", lane: "agentic", thinking: "low", desc: "Qwen3.6-35B (low thinking)" },
+    { name: "fast", lane: "fast", thinking: "off", desc: "SuperGemma4-26B (no thinking)" },
+    { name: "deep", lane: "deep", thinking: "high", desc: "Qwen3.8-27B (high thinking)" },
+    { name: "security", lane: "security", thinking: "off", desc: "Flint-40B (security)" },
+    { name: "auto", lane: null as Lane | null, thinking: undefined, desc: "Return to auto-router" },
+  ] as const;
+
+  for (const { name, lane, thinking, desc } of laneCommands) {
+    pi.registerCommand(name, {
+      description: desc,
+      handler: async (_args, ctx) => {
+        if (lane === null) {
+          ctx.ui.notify("Auto-router enabled", "info");
+          ctx.setState({ lane: "agentic" as Lane });
+          return;
+        }
+        ctx.setState({ lane });
+        if (thinking) ctx.ui.setThinkingLevel(thinking);
+        ctx.ui.notify(`Pinned to ${name}: ${MODELS[lane]}`, "info");
+      },
+    });
+  }
+
+  // --- Server control for 8080 (mlx_lm.server) ---
+  async function serverIsUp(): Promise<boolean> {
+    try {
+      const result = await pi.exec(
+        "curl",
+        ["-s", "-o", "/dev/null", "-w", "%{http_code}", "--max-time", "5", "http://127.0.0.1:8080/v1/models"],
+        { timeout: 10000 },
+      );
+      return result.code === 0 && result.stdout.trim() === "200";
+    } catch {
+      return false;
+    }
+  }
+
+  async function serverStart(): Promise<boolean> {
+    try {
+      await pi.exec("sh", ["-c", "launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/local.mlx.server.plist"], { timeout: 30000 });
+      await pi.exec("sh", ["-c", "launchctl kickstart -k gui/$(id -u)/local.mlx.server"], { timeout: 30000 });
+      return true;
+    } catch (err: any) {
+      return false;
+    }
+  }
+
+  async function serverStop(): Promise<boolean> {
+    try {
+      await pi.exec("sh", ["-c", "launchctl bootout gui/$(id -u)/local.mlx.server"], { timeout: 30000 });
+      return true;
+    } catch (err: any) {
+      return false;
+    }
+  }
+
+  pi.registerCommand("models", {
+    description: "Manage local MLX server: on / off / status",
+    handler: async (args, ctx) => {
+      const sub = (args || "").trim().toLowerCase();
+
+      if (sub === "off") {
+        const up = await serverIsUp();
+        if (!up) {
+          ctx.ui.notify("Server already stopped", "info");
+          return;
+        }
+        try {
+          await serverStop();
+          ctx.ui.notify("mlx_lm.server stopped — models unloaded from RAM", "info");
+        } catch (err: any) {
+          ctx.ui.notify(`Failed to stop server: ${err?.message ?? String(err)}`, "error");
+        }
+        return;
+      }
+
+      if (sub === "on") {
+        const up = await serverIsUp();
+        if (up) {
+          ctx.ui.notify("Server already running", "info");
+          return;
+        }
+        try {
+          await serverStart();
+          ctx.ui.notify("mlx_lm.server started — no model loaded yet", "info");
+        } catch (err: any) {
+          ctx.ui.notify(`Failed to start server: ${err?.message ?? String(err)}`, "error");
+        }
+        return;
+      }
+
+      if (sub === "status") {
+        const up = await serverIsUp();
+        if (up) {
+          ctx.ui.notify("mlx_lm.server: running on port 8080", "info");
+        } else {
+          ctx.ui.notify("mlx_lm.server: stopped", "info");
+        }
+        return;
+      }
+
+      ctx.ui.notify("Usage: /models on | /models off | /models status", "info");
+    },
+  });
+}

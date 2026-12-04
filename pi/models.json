@@ -56,6 +56,42 @@
           "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
         }
       ]
+    },
+    "qwen4-local": {
+      "name": "Local Qwen4 (MLX-VLM)",
+      "baseUrl": "http://127.0.0.1:8081/v1",
+      "api": "openai-completions",
+      "apiKey": "mlx",
+      "models": [
+        {
+          "id": "/Users/sbramel/models/qwen4-35b-a3b-ssd",
+          "name": "Qwen4 35B-A3B oQ5e — 256K, SSD experts",
+          "contextWindow": 262144,
+          "maxTokens": 32768,
+          "reasoning": true,
+          "input": ["text"],
+          "thinkingLevelMap": {
+            "off": "off",
+            "minimal": "low",
+            "low": "low",
+            "medium": "high",
+            "high": "high",
+            "xhigh": "xhigh"
+          },
+          "compat": {
+            "supportsUsageInStreaming": true,
+            "supportsReasoningEffort": true,
+            "thinkingFormat": "openai",
+            "maxTokensField": "max_tokens"
+          },
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
     }
   }
 }

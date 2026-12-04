@@ -6,6 +6,7 @@
 #   * Homebrew + Python 3.11
 #   * mlx-lm built from the Flint-support commit (releases lack it yet)
 #   * mlx_lm.server as a launchd service on 127.0.0.1:8080
+#   * mlx_vlm.server as a launchd service on 127.0.0.1:8081 (Qwen4)
 #   * pi coding agent with the local-model router extension
 #   * copied model configs (edit paths if your username differs)
 #
@@ -29,11 +30,21 @@ PI_AGENT_DIR="${HOME}/.pi/agent"
 LAUNCH_AGENTS_DIR="${HOME}/Library/LaunchAgents"
 MLX_LOG="${HOME}/Library/Logs/mlx-server.log"
 MLX_PLIST="${LAUNCH_AGENTS_DIR}/local.mlx.server.plist"
+MLX_QWEN4_PLIST="${LAUNCH_AGENTS_DIR}/local.mlx.qwen4.plist"
 OLLAMA_ENV_DIR="${HOME}/.homebrew/services"
 OLLAMA_ENV_FILE="${OLLAMA_ENV_DIR}/ollama.env"
 MLX_COMMIT="4cfc6478473b0668ede3eb0cc93f2a9181a15052"
-PI_VERSION="1.6.0"
+PI_VERSION="1.7.0"
 HOMEBREW_PREFIX="/opt/homebrew"
+
+# ---------------------------------------------------------------------------
+# Helper: substitute $HOME in template files
+# ---------------------------------------------------------------------------
+substitute_home() {
+    local template="$1"
+    local output="$2"
+    sed "s|__HOME__|${HOME}|g" "${template}" > "${output}"
+}
 
 # ---------------------------------------------------------------------------
 # 0. Prerequisites
@@ -70,28 +81,40 @@ echo "==> Installing pi-coding-agent@${PI_VERSION}"
 npm install -g "@earendil-works/pi-coding-agent@${PI_VERSION}"
 
 # ---------------------------------------------------------------------------
-# 3. Deploy pi agent configuration from repo
+# 3. Deploy pi agent configuration from repo (ADDITIVE merge)
 # ---------------------------------------------------------------------------
 echo "==> Deploying pi agent configuration from ${SCRIPT_DIR}/pi"
 mkdir -p "${PI_AGENT_DIR}/extensions"
 
-cp "${SCRIPT_DIR}/pi/models.json" "${PI_AGENT_DIR}/models.json"
+# Merge models.json additively (preserves existing user models)
+echo "==> Merging models.json (additive)"
+"${PYTHON}" "${SCRIPT_DIR}/merge_models.py" \
+    "${PI_AGENT_DIR}/models.json" \
+    "${SCRIPT_DIR}/pi/models.json.template" \
+    "${HOME}"
+
+# Deploy settings.json (overwrite - user can customize after)
 cp "${SCRIPT_DIR}/pi/settings.json" "${PI_AGENT_DIR}/settings.json"
-cp "${SCRIPT_DIR}/pi/extensions/model-router.ts" "${PI_AGENT_DIR}/extensions/model-router.ts"
 
-echo "    Deployed: models.json, settings.json, extensions/model-router.ts"
-echo ""
-echo "IMPORTANT: If your username is not 'sbramel', edit the model paths in:"
-echo "  ${PI_AGENT_DIR}/models.json"
-echo "  ${PI_AGENT_DIR}/extensions/model-router.ts"
-echo "Replace /Users/sbramel/models/ with the correct path for this machine."
+# Deploy extensions (overwrite - these are part of the stack)
+sed "s|__HOME__|${HOME}|g" "${SCRIPT_DIR}/pi/extensions/model-router.ts.template" > "${PI_AGENT_DIR}/extensions/model-router.ts"
+cp "${SCRIPT_DIR}/pi/extensions/qwen4-manager.ts" "${PI_AGENT_DIR}/extensions/qwen4-manager.ts"
+cp "${SCRIPT_DIR}/pi/extensions/server-manager.ts" "${PI_AGENT_DIR}/extensions/server-manager.ts"
+
+echo "    Deployed: models.json (merged), settings.json, extensions/"
+echo "    Note: Existing models in models.json were preserved."
 
 # ---------------------------------------------------------------------------
-# 4. Deploy launchd plist for mlx_lm.server on port 8080
+# 4. Deploy launchd plists with $HOME substitution
 # ---------------------------------------------------------------------------
-echo "==> Deploying launchd service local.mlx.server"
+echo "==> Deploying launchd services with \$HOME substitution"
 mkdir -p "${LAUNCH_AGENTS_DIR}"
-cp "${SCRIPT_DIR}/launchd/local.mlx.server.plist" "${MLX_PLIST}"
+
+substitute_home "${SCRIPT_DIR}/launchd/local.mlx.server.plist.template" "${MLX_PLIST}"
+substitute_home "${SCRIPT_DIR}/launchd/local.mlx.qwen4.plist.template" "${MLX_QWEN4_PLIST}"
+
+# Substitute $HOME in model-router.ts template
+sed "s|__HOME__|${HOME}|g" "${SCRIPT_DIR}/pi/extensions/model-router.ts.template" > "${PI_AGENT_DIR}/extensions/model-router.ts"
 
 # ---------------------------------------------------------------------------
 # 5. Deploy ollama environment
@@ -101,28 +124,35 @@ mkdir -p "${OLLAMA_ENV_DIR}"
 cp "${SCRIPT_DIR}/ollama/ollama.env" "${OLLAMA_ENV_FILE}"
 
 # ---------------------------------------------------------------------------
-# 6. Load and start the server
+# 6. Load and start the servers
 # ---------------------------------------------------------------------------
-echo "==> Loading launchd service"
-launchctl bootout gui/$(id -u) "${MLX_PLIST}" 2>/dev/null || true
+echo "==> Loading launchd service: local.mlx.server (port 8080)"
+launchctl bootout gui/$(id -u) local.mlx.server 2>/dev/null || true
 launchctl bootstrap gui/$(id -u) "${MLX_PLIST}"
 launchctl kickstart -k gui/$(id -u)/local.mlx.server
+
+echo "==> Loading launchd service: local.mlx.qwen4 (port 8081)"
+launchctl bootout gui/$(id -u) local.mlx.qwen4 2>/dev/null || true
+launchctl bootstrap gui/$(id -u) "${MLX_QWEN4_PLIST}"
+launchctl kickstart -k gui/$(id -u)/local.mlx.qwen4
 
 # ---------------------------------------------------------------------------
 # 7. Verify
 # ---------------------------------------------------------------------------
-echo "==> Waiting for server on port 8080"
-for i in $(seq 1 60); do
-  if curl -sf http://127.0.0.1:8080/v1/models >/dev/null 2>&1; then
-    echo "Server is up."
-    curl -s http://127.0.0.1:8080/v1/models | python3 -m json.tool 2>/dev/null || curl -s http://127.0.0.1:8080/v1/models
-    break
-  fi
-  if [ "$i" -eq 60 ]; then
-    echo "Server did not respond in time. Check ${MLX_LOG}"
-    exit 1
-  fi
-  sleep 2
+echo "==> Waiting for servers..."
+for port in 8080 8081; do
+  echo "  Checking port ${port}..."
+  for i in $(seq 1 60); do
+    if curl -sf "http://127.0.0.1:${port}/v1/models" >/dev/null 2>&1; then
+      echo "  Server on ${port} is up."
+      break
+    fi
+    if [ "$i" -eq 60 ]; then
+      echo "  WARNING: Server on ${port} did not respond in time."
+      break
+    fi
+    sleep 2
+  done
 done
 
 echo ""
@@ -135,4 +165,10 @@ echo "     rsync -av <source-mac>:\${HOME}/.ollama/models/ \${HOME}/.ollama/mode
 echo "  3. On every boot, apply the wired-memory limit:"
 echo "     sudo sysctl iogpu.wired_limit_mb=26624"
 echo "  4. Use pi:"
-echo "     pi --model auto"
+echo "     pi --model auto                    # Auto-router on 8080"
+echo "     pi --provider qwen4-local          # Qwen4 on 8081"
+echo "  5. Slash commands in pi TUI:"
+echo "     /server 8080 | 8081 | off | status | help"
+echo "     /qwen4 on | off | restart | status | help"
+echo "     /models on | off | status"
+echo "     /agentic | /fast | /deep | /security | /auto"

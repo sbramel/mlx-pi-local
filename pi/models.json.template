@@ -1,0 +1,97 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "mlx-local": {
+      "name": "Local MLX (M1 Max)",
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "api": "openai-completions",
+      "apiKey": "mlx",
+      "compat": {
+        "supportsUsageInStreaming": false
+      },
+      "models": [
+        {
+          "id": "__HOME__/models/qwen3.6-35b-abliterated",
+          "name": "Agentic: Qwen3.6-35B-A3B Abliterated",
+          "contextWindow": 131072,
+          "maxTokens": 32768,
+          "reasoning": true,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        },
+        {
+          "id": "__HOME__/models/supergemma4-26b",
+          "name": "Fast: SuperGemma4-26B Uncensored",
+          "contextWindow": 131072,
+          "maxTokens": 32768,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        },
+        {
+          "id": "__HOME__/models/qwen3.8-27b-pi-adapted",
+          "name": "Deep: Qwen3.8-27B Pi-Adapted",
+          "contextWindow": 98304,
+          "maxTokens": 32768,
+          "reasoning": true,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        },
+        {
+          "id": "__HOME__/models/flint-40b-abliterated",
+          "name": "Security: Flint-40B-A2.5B Abliterated",
+          "contextWindow": 131072,
+          "maxTokens": 32768,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        }
+      ]
+    },
+    "ollama": {
+      "name": "Local Ollama",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "models": [
+        {
+          "id": "inkling-2-mini:latest",
+          "name": "Ollama: Inkling-2-Mini",
+          "contextWindow": 32768,
+          "maxTokens": 16384,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        }
+      ]
+    },
+    "qwen4-local": {
+      "name": "Local Qwen4 (MLX-VLM)",
+      "baseUrl": "http://127.0.0.1:8081/v1",
+      "api": "openai-completions",
+      "apiKey": "mlx",
+      "models": [
+        {
+          "id": "__HOME__/models/qwen4-35b-a3b-ssd",
+          "name": "Qwen4 35B-A3B oQ5e — 256K, SSD experts",
+          "contextWindow": 262144,
+          "maxTokens": 32768,
+          "reasoning": true,
+          "input": ["text"],
+          "thinkingLevelMap": {
+            "off": "off",
+            "minimal": "low",
+            "low": "low",
+            "medium": "high",
+            "high": "high",
+            "xhigh": "xhigh"
+          },
+          "compat": {
+            "supportsUsageInStreaming": true,
+            "supportsReasoningEffort": true,
+            "thinkingFormat": "openai",
+            "maxTokensField": "max_tokens"
+          },
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          }
+        }
+      ]
+    }
+  }
+}
